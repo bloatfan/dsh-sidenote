@@ -202,6 +202,37 @@ test('document excerpt notes added via Add to conversation travel with the refer
   await expect(main.locator('[data-chat-flow-kind="user"]').filter({ hasText: marker }).last()).toContainText(edited)
 })
 
+test('pasted images in a document note attach to the outgoing message', async ({ page }) => {
+  const { main, id } = await start(page)
+  const preview = await openFile(page, 'document-notes.md')
+  await drag(page, preview.locator('[data-document-markdown]'), 'Markdown excerpt marker.')
+  await toolbar(page).getByRole('button', { name: /^(Add to conversation|添加到对话)$/ }).click()
+  const editor = page.locator('[data-sidenote-document-ui] textarea')
+  await expect(editor).toBeVisible()
+  await editor.evaluate(el => {
+    const binary = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    const file = new File([Uint8Array.from(binary, char => char.charCodeAt(0))], 'paste.png', { type: 'image/png' })
+    const data = new DataTransfer()
+    data.items.add(file)
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(page.locator('[data-sidenote-document-ui]')).toContainText(/Image attached|图片已加入/)
+  await page.screenshot({ animations: 'disabled', path: 'test-results/document-note-image-paste.png' })
+  await editor.fill('image note [e2e:document-image]')
+  await editor.press('Control+Enter')
+  await expect(docChip(main)).toHaveText(/×1/)
+  const marker = 'Describe the attached image. [e2e:document-image]'
+  const before = sessionEventsOf(id).filter(event => event.type === 'turn/end').length
+  await main.locator('[data-composer-input]').fill(marker)
+  await main.locator('[data-composer-input]').press('Enter')
+  await expect.poll(() => sessionEventsOf(id).filter(event => event.type === 'turn/end').length).toBe(before + 1)
+  const user = sessionEventsOf(id).filter(event => event.type === 'user/message' && JSON.stringify(event.data.content).includes(marker)).at(-1)!
+  const wire = JSON.stringify(user.data.content)
+  expect(wire).toMatch(/"type":"image"/)
+  expect(wire).toContain('paste.png')
+  expect(wire).toContain('image note [e2e:document-image]')
+})
+
 for (const real of [false, true]) test(`${real ? 'account Flash ' : ''}mixed PDF, annotation and reflow share one context block and restore their previews`, async ({ page }) => {
   test.skip(real && !process.env.DSH_E2E_ACCOUNT_MODEL, 'Set DSH_E2E_ACCOUNT_MODEL for native account validation')
   test.setTimeout(180_000)

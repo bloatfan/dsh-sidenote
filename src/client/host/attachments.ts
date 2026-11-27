@@ -1,5 +1,5 @@
 import type { Context, SessionInput } from './contracts.ts'
-import { addInputAttachments } from './input.ts'
+import { addInputAttachments, resolveInput } from './input.ts'
 import { imageId } from '../../snapshotProtocol.ts'
 
 export interface ContextImages { sessionId: string; attachments: readonly unknown[] }
@@ -65,4 +65,15 @@ export function attachFiles(apis: AttachmentApis, input: SessionInput, files: re
   if (addInputAttachments(input, images.map(image => image.id))) return true
   for (const image of images) apis.releaseDraftImage(image.id)
   return false
+}
+
+/** 注解/备注里粘贴的图片按原生草稿附件挂到目标会话；失败时不留下草稿。 */
+export function attachImagesToInput(ctx: Context, sessionId: string, files: readonly File[]): boolean {
+  if (files.length === 0) return false
+  try {
+    const input = resolveInput(ctx, sessionId)
+    const apis = resolveAttachmentApis(ctx, sessionId)
+    if (input === undefined || apis === null) return false
+    return attachFiles(apis, input, files)
+  } catch { return false }
 }

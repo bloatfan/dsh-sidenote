@@ -31,6 +31,7 @@ import type { SelectionController, SelectionSnapshot } from './selection.ts'
 import { AnnotationBoundary } from '../annotations/boundary.tsx'
 import { AnnotationEditor, popoverLeft, popoverTop, popoverWidth, useAutoGrowingNote, type Bounds } from '../annotations/editor.tsx'
 import { saveNoteOnShortcut } from '../annotations/noteKeys.ts'
+import { attachImagesToInput } from '../host/attachments.ts'
 import type { SidenotePreferences } from '../preferences.ts'
 import { SelectionToolbar } from './SelectionToolbar.tsx'
 import css from './annotate.module.css'
@@ -263,6 +264,7 @@ function AnnotateOverlayInner({ ctx, store, controller, preferences }: OverlayPr
           y={editor.y}
           bounds={editor.bounds}
           targetTitle={editor.targetTitle}
+          onPasteImages={files => attachImagesToInput(ctx, editingAnnotation.sessionId, files)}
           onSave={(note) => {
             store.setNote(editingAnnotation.id, note)
             closeEditor()
