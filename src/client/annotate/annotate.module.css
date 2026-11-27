@@ -57,6 +57,7 @@
   position: fixed;
   z-index: 50;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 8px 6px 12px;
@@ -130,6 +131,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 注解编辑器里的短暂状态行：图片粘贴成功/失败。 */
+.editorNotice {
+  flex-basis: 100%;
+  padding: 2px 2px 0;
+  color: var(--dsw-alias-label-caption, #8f959e);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.editorNoticeError {
+  color: #e5484d;
 }
 
 /* 注解编辑器里的投递目标提示行（「发送至：侧边 2」）。 */

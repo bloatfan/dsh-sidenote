@@ -43,7 +43,7 @@ interface Mounted {
   readonly unmount: () => void
 }
 
-function mountEditor(mode: 'new' | 'edit', note = ''): Mounted {
+function mountEditor(mode: 'new' | 'edit', note = '', onPasteImages?: (files: readonly File[]) => boolean): Mounted {
   const onSave = vi.fn()
   const onCancel = vi.fn()
   const onDelete = vi.fn()
@@ -60,6 +60,7 @@ function mountEditor(mode: 'new' | 'edit', note = ''): Mounted {
         onSave={onSave}
         onDelete={onDelete}
         onCancel={onCancel}
+        onPasteImages={onPasteImages}
       />,
     )
   })
@@ -116,6 +117,38 @@ describe('AnnotationEditor 关闭语义', () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(view.onCancel).toHaveBeenCalledTimes(1)
+    expect(view.onSave).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
+  it('粘贴图片交给附件回调并给出提示，文本粘贴保持原样', () => {
+    const onPasteImages = vi.fn(() => true)
+    const view = mountEditor('new', '', onPasteImages)
+    const input = view.host.querySelector('textarea')!
+    const image = new File(['png'], 'shot.png', { type: 'image/png' })
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [image], items: [] } })
+    act(() => { input.dispatchEvent(paste) })
+    expect(onPasteImages).toHaveBeenCalledWith([image])
+    expect(view.host.textContent).toContain('Image attached')
+    expect(paste.defaultPrevented).toBe(true)
+    const textPaste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(textPaste, 'clipboardData', { value: { files: [], items: [] } })
+    act(() => { input.dispatchEvent(textPaste) })
+    expect(onPasteImages).toHaveBeenCalledTimes(1)
+    expect(textPaste.defaultPrevented).toBe(false)
+    view.unmount()
+  })
+
+  it('图片加入失败时行内提示，不关闭编辑器', () => {
+    const view = mountEditor('new', '', () => false)
+    const input = view.host.querySelector('textarea')!
+    const image = new File(['png'], 'shot.png', { type: 'image/png' })
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [image], items: [] } })
+    act(() => { input.dispatchEvent(paste) })
+    expect(view.host.textContent).toContain('Could not attach')
+    expect(view.onCancel).not.toHaveBeenCalled()
     expect(view.onSave).not.toHaveBeenCalled()
     view.unmount()
   })

@@ -4,7 +4,7 @@ import type { Context, SessionInput } from '../src/client/host/contracts.ts'
 import { createAnnotationStore } from '../src/client/annotations/model.ts'
 import { submitAnnotations } from '../src/client/annotations/send.ts'
 import { buildProtocolBlock } from '../src/client/annotations/format.ts'
-import { resolveAttachmentApis, attachFiles } from '../src/client/host/attachments.ts'
+import { resolveAttachmentApis, attachFiles, attachImagesToInput } from '../src/client/host/attachments.ts'
 
 function observable<T>(initial: T) {
   let state = initial
@@ -207,6 +207,31 @@ describe('controlled quote admission', () => {
 })
 
 describe('host image intake', () => {
+  it('routes note paste images to the target input attachments', () => {
+    const addAttachments = vi.fn(() => true)
+    const inputState = observable({ draft: '', phase: 'plain' as const })
+    const input = {
+      state: inputState,
+      setDraft: vi.fn(),
+      submit: vi.fn(),
+      addAttachments,
+    } as unknown as SessionInput
+    const createDrafts = vi.fn(() => [{ kind: 'image' as const, id: 'image', previewUrl: 'blob:preview' }])
+    const ctx = {
+      sessions: { scope: (id: string) => { expect(id).toBe('s1'); return {} } },
+      get: (name: string) => name === 'conversation' ? {
+        input: { for: () => input },
+        createDrafts,
+        resolveDraftAttachments: () => [],
+        releaseDraftAttachment: vi.fn(),
+      } : undefined,
+    } as unknown as Context
+    const file = new File(['bytes'], 'paste.png', { type: 'image/png' })
+    expect(attachImagesToInput(ctx, 's1', [file])).toBe(true)
+    expect(createDrafts).toHaveBeenCalledWith('s1', [file])
+    expect(addAttachments).toHaveBeenCalledWith(['image'])
+  })
+
   it('new attachment service freezes the recipient and releases rejected drafts', () => {
     const createDrafts = vi.fn(() => [{ kind: 'image' as const, id: 'image', previewUrl: 'blob:preview' }])
     const releaseDraftAttachment = vi.fn()

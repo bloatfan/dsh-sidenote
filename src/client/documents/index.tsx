@@ -12,6 +12,7 @@ import { useLocaleTick } from '../locale-tick.ts'
 import { t } from '../locales.ts'
 import { captureDocumentSelection, type DocumentSelection } from './selection.ts'
 import { AnnotationEditor } from '../annotations/editor.tsx'
+import { attachImagesToInput } from '../host/attachments.ts'
 import css from '../annotations/selection.module.css'
 
 function DocumentSelectionToolbar({ ctx, store }: { ctx: Context; store: AnnotationStore }) {
@@ -94,6 +95,7 @@ function DocumentSelectionToolbar({ ctx, store }: { ctx: Context; store: Annotat
     x={editor.x}
     y={editor.y}
     bounds={editor.bounds}
+    onPasteImages={files => attachImagesToInput(ctx, edited.sessionId, files)}
     onSave={note => { store.setNote(editor.annotationId, note); setEditor(null) }}
     onDelete={() => { store.remove(editor.annotationId); setEditor(null) }}
     onCancel={() => { store.remove(editor.annotationId); setEditor(null) }}

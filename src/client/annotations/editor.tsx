@@ -10,6 +10,7 @@ import { t } from '../locales.ts'
 import { useLocaleTick } from '../locale-tick.ts'
 import type { Annotation } from './model.ts'
 import { saveNoteOnShortcut } from './noteKeys.ts'
+import { useNoteImages } from './useNoteImages.ts'
 import css from '../annotate/annotate.module.css'
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
@@ -66,6 +67,8 @@ export function AnnotationEditor(props: {
   onSave: (note: string) => void
   onDelete: () => void
   onCancel: () => void
+  /** 粘贴图片时挂到当前消息的附件条；返回是否成功。 */
+  onPasteImages?: (files: readonly File[]) => boolean
 }): ReactNode {
   useLocaleTick()
   const [note, setNote] = useState(props.annotation.note)
@@ -76,6 +79,11 @@ export function AnnotationEditor(props: {
   noteRef.current = note
 
   const noteInputRef = useAutoGrowingNote(note)
+  const { notice: imageNotice, onPaste: onImagePaste } = useNoteImages(props.onPasteImages)
+  const imageMessage = imageNotice === null ? null
+    : <div className={`${css.editorNotice}${imageNotice === 'failed' ? ` ${css.editorNoticeError}` : ''}`} role="status">
+      {t(imageNotice === 'failed' ? 'noteImageFailed' : 'noteImageAdded')}
+    </div>
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -126,6 +134,7 @@ export function AnnotationEditor(props: {
           autoFocus
           onChange={(event) => { setNote(event.target.value) }}
           onKeyDown={(event) => saveNoteOnShortcut(event, save)}
+          onPaste={onImagePaste}
         />
         <button
           type="button"
@@ -137,6 +146,7 @@ export function AnnotationEditor(props: {
           <IconCheckOutline16 size={14} />
         </button>
         </div>
+        {imageMessage}
       </div>
     )
   }
@@ -144,6 +154,7 @@ export function AnnotationEditor(props: {
   return (
     <div ref={rootRef} className={css.editorEdit} style={{ left, top, width }}>
       {props.targetTitle !== undefined && <div className={css.editorTarget}>{t('sendToTarget', { title: props.targetTitle })}</div>}
+      {imageMessage}
       <textarea
         className={css.editorTextarea}
         value={note}
@@ -152,6 +163,7 @@ export function AnnotationEditor(props: {
         autoFocus
         onChange={(event) => { setNote(event.target.value) }}
         onKeyDown={(event) => saveNoteOnShortcut(event, save)}
+        onPaste={onImagePaste}
       />
       <div className={css.editorFooter}>
         <button

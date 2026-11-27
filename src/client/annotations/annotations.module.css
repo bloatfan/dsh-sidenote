@@ -22,6 +22,8 @@
 .documentPath { margin: -4px 0 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; overflow-wrap: anywhere; }
 .documentSource { overflow-wrap: anywhere; }
 .contextText { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; user-select: text; }
+.contextNotice { margin-top: 4px; color: var(--dsw-alias-label-caption, #8f959e); font-size: 12px; line-height: 18px; }
+.contextNoticeError { color: var(--dsw-alias-state-error-primary, #d53f3f); }
 .contextActions { display: flex; flex: none; gap: 2px; }
 .contextAction { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; transition: color 120ms, background 120ms; }
 .contextAction:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }

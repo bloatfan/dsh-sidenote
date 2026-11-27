@@ -8,6 +8,8 @@ import { hostDiagnostics } from '../host/probes.ts'
 import type { ChatAnnotation, DocumentAnnotation, AnnotationStore } from './model.ts'
 import { DocumentQuoteContent } from './DocumentQuoteContent.tsx'
 import { saveNoteOnShortcut } from './noteKeys.ts'
+import { useNoteImages } from './useNoteImages.ts'
+import { attachImagesToInput } from '../host/attachments.ts'
 import type { ReflowStore } from '../reflow.ts'
 import { t } from '../locales.ts'
 import { useLocaleTick } from '../locale-tick.ts'
@@ -17,21 +19,25 @@ import css from './annotations.module.css'
 type Kind = 'annotations' | 'documents' | 'reflows'
 interface ChipProps { readonly session: InputZone['session']; readonly input: InputZone['input'] }
 
-function AnnotationDetail({ item, store, pending, onEdit }: { item: ChatAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void }) {
+function AnnotationDetail({ item, store, pending, onEdit, onPasteImages }: { item: ChatAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void; onPasteImages?: (files: readonly File[]) => boolean }) {
   const [editing, setEditing] = useState(false)
   const [note, setNote] = useState(item.note)
   const cancelled = useRef(false)
   const save = () => { if (!cancelled.current) store.setNote(item.id, note); setEditing(false) }
+  const { notice, onPaste } = useNoteImages(onPasteImages)
   return <li className={css.contextItem}>
     <span className={css.contextNumber}>{item.number}.</span>
     <div className={css.contextContent}>
       <div className={css.contextLabel}>{t('selectedText')}</div>
       <div className={css.contextText}>{item.text}</div>
       <div className={css.contextLabel}>{t('userComment')}</div>
-      {editing ? <textarea autoFocus rows={3} className={css.contextEditor} aria-label={t('userComment')} value={note} onChange={event => { setNote(event.target.value) }} onBlur={save} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; setEditing(false) }
-        saveNoteOnShortcut(event, save)
-      }} /> : <div className={css.contextText}>{item.note || <span className={css.contextLabel}>{t('noNote')}</span>}</div>}
+      {editing ? <>
+        <textarea autoFocus rows={3} className={css.contextEditor} aria-label={t('userComment')} value={note} onChange={event => { setNote(event.target.value) }} onBlur={save} onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; setEditing(false) }
+          saveNoteOnShortcut(event, save)
+        }} onPaste={onPaste} />
+        {notice && <div className={`${css.contextNotice}${notice === 'failed' ? ` ${css.contextNoticeError}` : ''}`} role="status">{t(notice === 'failed' ? 'noteImageFailed' : 'noteImageAdded')}</div>}
+      </> : <div className={css.contextText}>{item.note || <span className={css.contextLabel}>{t('noNote')}</span>}</div>}
     </div>
     <div className={css.contextActions}>
       <button type="button" className={css.contextAction} disabled={pending} aria-label={t(editing ? 'saveNoteAria' : 'editNoteAria')} title={t(editing ? 'saveNoteAria' : 'editNoteAria')} onMouseDown={event => { if (editing) event.preventDefault() }} onClick={() => {
@@ -43,11 +49,12 @@ function AnnotationDetail({ item, store, pending, onEdit }: { item: ChatAnnotati
   </li>
 }
 
-function DocumentDetail({ item, store, pending, onEdit }: { item: DocumentAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void }) {
+function DocumentDetail({ item, store, pending, onEdit, onPasteImages }: { item: DocumentAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void; onPasteImages?: (files: readonly File[]) => boolean }) {
   const [editing, setEditing] = useState(false)
   const [note, setNote] = useState(item.note)
   const cancelled = useRef(false)
   const save = () => { if (!cancelled.current) store.setNote(item.id, note); setEditing(false) }
+  const { notice, onPaste } = useNoteImages(onPasteImages)
   return <li className={css.contextItem}>
     <span className={css.contextNumber}>{item.number}.</span>
     <div className={css.contextContent}>
@@ -57,7 +64,8 @@ function DocumentDetail({ item, store, pending, onEdit }: { item: DocumentAnnota
         <textarea autoFocus rows={3} className={css.contextEditor} aria-label={t('userComment')} value={note} placeholder={t('notePlaceholder')} onChange={event => { setNote(event.target.value) }} onBlur={save} onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; setEditing(false) }
           saveNoteOnShortcut(event, save)
-        }} />
+        }} onPaste={onPaste} />
+        {notice && <div className={`${css.contextNotice}${notice === 'failed' ? ` ${css.contextNoticeError}` : ''}`} role="status">{t(notice === 'failed' ? 'noteImageFailed' : 'noteImageAdded')}</div>}
       </>}
     </div>
     <div className={css.contextActions}>
@@ -152,7 +160,7 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
     {submission.error && <span className={css.storageNotice} role="alert">{submission.error}</span>}
     {shown && createPortal(<div ref={panel} id={id} role="dialog" tabIndex={-1} aria-label={label(open.kind)} className={css.contextPanel} style={position} data-sidenote-context-preview data-sidenote-no-quote onPointerEnter={clearTimer} onPointerLeave={leave}>
       <ul className={css.contextList}>
-        {open.kind === 'annotations' ? active.map(item => <AnnotationDetail key={item.id} item={item} store={store} pending={submission.pending} onEdit={() => { setOpen({ kind: 'annotations', pinned: true }) }} />) : open.kind === 'documents' ? documents.map(item => <DocumentDetail key={item.id} item={item} store={store} pending={submission.pending} onEdit={() => { setOpen({ kind: 'documents', pinned: true }) }} />) : reflows.map((item, index) => <li key={item.id} className={css.contextItem}>
+        {open.kind === 'annotations' ? active.map(item => <AnnotationDetail key={item.id} item={item} store={store} pending={submission.pending} onPasteImages={files => attachImagesToInput(ctx, sessionId, files)} onEdit={() => { setOpen({ kind: 'annotations', pinned: true }) }} />) : open.kind === 'documents' ? documents.map(item => <DocumentDetail key={item.id} item={item} store={store} pending={submission.pending} onPasteImages={files => attachImagesToInput(ctx, sessionId, files)} onEdit={() => { setOpen({ kind: 'documents', pinned: true }) }} />) : reflows.map((item, index) => <li key={item.id} className={css.contextItem}>
           <span className={css.contextNumber}>{index + 1}.</span>
           <div className={css.contextContent}>
             <div className={css.contextSource}>{item.sideTitle}</div>
