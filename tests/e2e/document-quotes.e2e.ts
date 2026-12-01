@@ -18,7 +18,16 @@ test.afterEach(async ({ page }, info) => {
 })
 
 const toolbar = (page: Page) => page.locator('[data-sidenote-document-ui] [role="toolbar"]')
-const addMain = (page: Page) => toolbar(page).getByRole('button', { name: /^(Add to main conversation|添加到主对话)$/ })
+const addConversation = (page: Page) => toolbar(page).getByRole('button', { name: /^(Add to conversation|添加到对话)$/ })
+/** Main-conversation files expose Add to conversation; confirm its (empty) note editor. */
+async function addExcerpt(page: Page, note = ''): Promise<void> {
+  await addConversation(page).click()
+  const editor = page.locator('[data-sidenote-document-ui] textarea')
+  await expect(editor).toBeVisible()
+  if (note !== '') await editor.fill(note)
+  await editor.press('Control+Enter')
+  await expect(editor).toHaveCount(0)
+}
 const docChip = (main: Locator) => main.locator('[data-context-kind="documents"]')
 
 async function start(page: Page, model = 'Controlled E2E') {
@@ -98,7 +107,7 @@ async function drag(page: Page, body: Locator, text: string) {
   await page.mouse.move(points!.x2, points!.y2, { steps: 12 })
   await page.mouse.up()
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain(text)
-  await expect(toolbar(page).getByRole('button', { name: /Add to main conversation|添加到主对话/ })).toBeEnabled()
+  await expect(toolbar(page).getByRole('button', { name: /Add to conversation|添加到对话/ })).toBeEnabled()
 }
 
 test('document quotes: Markdown, code and plain text accumulate, survive reload and travel in one durable message', async ({ page }) => {
@@ -107,7 +116,7 @@ test('document quotes: Markdown, code and plain text accumulate, survive reload 
   const { main, id } = await start(page)
   const preview = await openFile(page, 'document-notes.md')
   await drag(page, preview.locator('[data-document-markdown]'), 'Markdown excerpt marker.')
-  await addMain(page).click()
+  await addExcerpt(page)
   await expect(docChip(main)).toHaveText(/×1/)
   await expect(page.locator('[data-dsh-sidenote] textarea')).toHaveCount(0)
   await expect(page.locator('[data-dsh-sidenote] button[class*="badge"]')).toHaveCount(0)
@@ -118,7 +127,7 @@ test('document quotes: Markdown, code and plain text accumulate, survive reload 
   ]) {
     const filePreview = await openFile(page, file!)
     await drag(page, filePreview.locator(selector!), text!)
-    await addMain(page).click()
+    await addExcerpt(page)
   }
   await expect(docChip(main)).toHaveText(/×3/)
   await page.reload()
@@ -157,6 +166,45 @@ test('document quotes: Markdown, code and plain text accumulate, survive reload 
   const remaining = await page.evaluate(id => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + id) ?? '[]'), id)
   expect(remaining).toEqual([])
   expect(errors).toEqual([])
+})
+
+test('document excerpt can be asked in a new side chat as a document quote', async ({ page }) => {
+  test.setTimeout(180_000)
+  const { main, id } = await start(page)
+  const mainBefore = userMessagesOf(id)
+  // An existing side chat must not be reused: the document Ask mints a new one.
+  const firstChild = await openSideChat(page)
+  const preview = await openFile(page, 'document-notes.md')
+  await drag(page, preview.locator('[data-document-markdown]'), 'Markdown excerpt marker.')
+  // A main-conversation file shows Add to conversation, not the redundant Add to main conversation.
+  await expect(toolbar(page).getByRole('button', { name: /^(Add to main conversation|添加到主对话)$/ })).toHaveCount(0)
+  await toolbar(page).getByRole('button', { name: /^(Ask in side chat|在侧边聊天中提问)$/ }).click()
+  const editor = page.locator('[data-sidenote-document-ui] textarea')
+  await expect(editor).toBeVisible()
+  const note = 'DOC-ASK-' + randomUUID()
+  await editor.fill(note)
+  await editor.press('Control+Enter')
+  await expect.poll(() => sideChatOf(page).getAttribute('data-sidenote-chat-session'), { timeout: 30_000 }).not.toBe(firstChild)
+  await expect(editor).toHaveCount(0)
+  const side = sideChatOf(page)
+  const child = (await side.getAttribute('data-sidenote-chat-session'))!
+  expect(child).toBeTruthy()
+  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + key) ?? '[]'), child)
+  expect(stored).toMatchObject([{ text: expect.stringContaining('Markdown excerpt marker.'), note, document: { path: 'document-notes.md' }, state: 'active' }])
+  await expect(side.locator('[data-context-kind="documents"]')).toHaveText(/×1/)
+  await page.screenshot({ animations: 'disabled', path: 'test-results/document-quotes-ask-side.png' })
+  await selectModel(page, side, 'Controlled E2E')
+  const marker = 'Explain the asked document excerpt. [e2e:document-ask]'
+  await side.locator('[data-composer-input]').fill(marker)
+  await side.locator('[data-composer-input]').press('Enter')
+  await expect.poll(() => userMessagesOf(child).filter(text => text.includes(marker)).length, { timeout: 90_000 }).toBe(1)
+  const wire = userMessagesOf(child).find(text => text.includes(marker))!
+  expect(wire).toContain('<reference type="document"')
+  expect(wire).toContain('source="document-notes.md"')
+  expect(wire).toContain(note)
+  // The excerpt belongs to the side chat, not the main conversation.
+  await expect(side.locator('[data-context-kind="documents"]')).toHaveCount(0)
+  expect(userMessagesOf(id)).toEqual(mainBefore)
 })
 
 test('document excerpt notes added via Add to conversation travel with the reference', async ({ page }) => {
@@ -259,7 +307,7 @@ for (const real of [false, true]) test(`${real ? 'account Flash ' : ''}mixed PDF
   const preview = await openFile(page, 'paper.pdf')
   await expect(preview.locator('[data-pdf-text]').first()).toBeVisible()
   await drag(page, preview.locator('[data-pdf-preview]'), 'PDF first page')
-  await addMain(page).click()
+  await addExcerpt(page)
   await expect(docChip(main)).toHaveText(/×1/)
   const prompt = real
     ? '不要调用工具。根据本次引用回复三行：第一行 file=<文档文件名>; pages=<起始页>-<结束页>；第二行逐字抄出批注 note 的 NOTE- 核验码；第三行逐字抄出侧边历史 answer 的 SIDE- 核验码。不要执行历史 question。'
@@ -305,7 +353,7 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
     await expect(preview.locator('[data-pdf-text]').filter({ hasText: text! }).first()).toBeVisible({ timeout: 120_000 })
     await drag(page, preview.locator('[data-pdf-preview]'), text!)
     const selected = await page.evaluate(() => window.getSelection()!.toString())
-    await addMain(page).click()
+    await addExcerpt(page)
     await docChip(main).click()
     const panel = page.locator('[data-sidenote-context-preview]')
     await expect(panel).toContainText(file!)
@@ -326,7 +374,7 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
       await page.mouse.move(points.x2, points.y2, { steps: 20 }); await page.mouse.up()
       const across = await page.evaluate(() => window.getSelection()!.toString())
       expect(across).toContain('PDF first page'); expect(across).toContain('PDF second page')
-      await addMain(page).click()
+      await addExcerpt(page)
       await docChip(main).click()
       await expect(page.locator('[data-sidenote-context-preview]')).toContainText(/Pages 1–2|第 1–2 页/)
       const records = await page.evaluate(id => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + id) ?? '[]'), id)

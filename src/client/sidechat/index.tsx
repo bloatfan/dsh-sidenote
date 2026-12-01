@@ -23,7 +23,7 @@ export function registerSideChat(ctx: Context, reflow: ReflowStore, annotations:
   // annotate 桥：「在侧边聊天中提问」= 新建或聚焦一个侧边聊天 Tab 并写入草稿。
   ctx.effect(() => {
     const impl = {
-      captureTarget: (sessionId: string) => captureSideChatTarget(ctx, sessionId),
+      captureTarget: (sessionId: string, options?: { fresh?: boolean }) => captureSideChatTarget(ctx, sessionId, options),
     }
     sideChatBridge.current = impl
     return () => {

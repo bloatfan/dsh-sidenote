@@ -4,13 +4,18 @@ import { collectSideTabs } from './model.ts'
 import { betterSidebarOf, directNativeLeg, focusNativeTab, liveSideChat, subscribeLiveSideChats } from './native.ts'
 import { createSideChat, openOrFocusSideChat, sideChatTargetTab, sideChatTargetTitle, sideChatTabsOf } from './open.ts'
 
-interface TargetChoice { tabId?: string; childId?: string }
+interface TargetChoice { tabId?: string; childId?: string; fresh?: boolean }
 
 function targetTabId(ctx: Context, parentId: string): string | undefined {
   return directNativeLeg(ctx) ? sideChatTargetTab(ctx, parentId)?.id : collectSideTabs(betterSidebarOf(ctx)?.getSnapshot().state).at(-1)?.id
 }
 
-export function captureSideChatTarget(ctx: Context, parentId: string) {
+export function captureSideChatTarget(ctx: Context, parentId: string, options?: { fresh?: boolean }) {
+  if (options?.fresh === true) {
+    // 「Ask」每次新建侧聊：目标在创建前不存在，标题也就无从捕获。
+    const choice: TargetChoice = { fresh: true }
+    return { resolve: (signal: AbortSignal) => ensureSideChatTarget(ctx, parentId, signal, choice) }
+  }
   const tabId = targetTabId(ctx, parentId)
   const choice: TargetChoice = { tabId, childId: tabId ? liveSideChat(tabId, parentId)?.readStatus().childId : undefined }
   return { title: sideChatTargetTitle(ctx, parentId), resolve: (signal: AbortSignal) => ensureSideChatTarget(ctx, parentId, signal, choice) }
@@ -26,7 +31,8 @@ export function ensureSideChatTarget(ctx: Context, parentId: string, signal: Abo
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let unsubscribe = (): void => {}
-    const exists = (): boolean => (native ? sideChatTabsOf(ctx, parentId) : collectSideTabs(bs?.getSnapshot().state)).some(tab => tab.id === tabId)
+    const tabsNow = () => (native ? sideChatTabsOf(ctx, parentId) : collectSideTabs(bs?.getSnapshot().state))
+    const exists = (): boolean => tabsNow().some(tab => tab.id === tabId)
     const cleanup = (): void => {
       unsubscribe()
       signal.removeEventListener('abort', cancel)
@@ -61,9 +67,11 @@ export function ensureSideChatTarget(ctx: Context, parentId: string, signal: Abo
         else bs?.activateTab(tabId, { sessionId: parentId })
       } else {
         // No tab at capture time means a new side chat, not whichever appeared later.
+        // A fresh ask records the pre-existing tabs so it can never adopt an old one.
+        const before = choice?.fresh === true ? new Set(tabsNow().map(tab => tab.id)) : undefined
         const open = choice === undefined ? openOrFocusSideChat : createSideChat
         if (!open(ctx, parentId)) { fail('无法打开目标侧边聊天'); return }
-        tabId = targetTabId(ctx, parentId)
+        tabId = (before === undefined ? undefined : tabsNow().find(tab => !before.has(tab.id))?.id) ?? targetTabId(ctx, parentId)
         if (!tabId) { fail('无法确定目标侧边聊天'); return }
       }
       check()

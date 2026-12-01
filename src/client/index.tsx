@@ -47,5 +47,5 @@ export function apply(ctx: Context): void {
   registerSidenoteSettings(ctx, preferences)
   registerSideChat(ctx, reflow, annotations, preferences)
   registerAnnotations(ctx, reflow, annotations, preferences)
-  registerDocumentQuotes(ctx, annotations)
+  registerDocumentQuotes(ctx, annotations, preferences)
 }

@@ -8,7 +8,8 @@
 import type { SessionId } from './host/contracts.ts'
 
 export interface SideChatBridge {
-  captureTarget(sessionId: SessionId): {
+  /** `fresh` forces a newly minted side chat instead of the selected tab. */
+  captureTarget(sessionId: SessionId, options?: { fresh?: boolean }): {
     title?: string
     resolve(signal: AbortSignal): Promise<{ childId: string; title: string; isOpen(): boolean }>
   }
