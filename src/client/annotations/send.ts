@@ -31,7 +31,10 @@ export async function submitAnnotations(options: {
   // 拼块瞬间的编号；发送窗口内若发生删除重排，冻结仍沿用这里的编号。
   const wireNumbers = new Map(annotations.map(annotation => [annotation.id, annotation.number] as const))
   const block = parts.join('\n\n')
-  if (block === '') return false
+  // 没有任何注释/回填块时仍允许发送：正文本身就是消息（侧聊首答常见，
+  // 用户没划选任何文本也会直接提问）。只有「既无块又无正文/附件」才视为空发送。
+  const inline = input.state.getSnapshot()
+  if (block === '' && inline.draft.trim() === '' && inputAttachmentIds(input).length === 0) return false
   const draftBeforeWait = input.state.getSnapshot()
   const attachmentsBeforeWait = [...inputAttachmentIds(input)]
   let prefix = ''
@@ -45,7 +48,8 @@ export async function submitAnnotations(options: {
     if (draft.draft !== draftBeforeWait.draft || draft.draftRev !== draftBeforeWait.draftRev || JSON.stringify(inputAttachmentIds(input)) !== JSON.stringify(attachmentsBeforeWait)) {
       throw new Error('等待会话就绪期间草稿已改变；正文和注释已保留，请重新发送')
     }
-    prefix = block + (draft.draft === '' ? '' : '\n\n')
+    // 无注释块时不要插入多余分隔符，否则正文会带前导空行。
+    prefix = block === '' ? '' : block + (draft.draft === '' ? '' : '\n\n')
     if (!prependInputText(input, prefix)) throw new Error('宿主输入尚未就绪，无法安全加入引用；内容已保留')
     if (images) {
       if (!addInputAttachments(input, images.ids)) throw new Error('无法加入主线上下文图片，内容已保留')

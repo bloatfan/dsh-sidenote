@@ -243,3 +243,21 @@ describe('host image intake', () => {
     expect(releaseDraftAttachment).toHaveBeenCalledWith('image')
   })
 })
+
+describe('body-only submission without a quote', () => {
+  it('sends the draft even when no annotation or reflow exists', async () => {
+    const h = harness()
+    const accepted = submitAnnotations({ ctx: h.ctx, store: h.store, sessionId: 'child', input: h.input, annotations: [] })
+    await vi.waitFor(() => expect(h.submitted).toHaveBeenCalledOnce())
+    h.session.set({ ...h.session.getSnapshot(), nodes: [...h.session.getSnapshot().nodes, { kind: 'user', seq: 2, content: [{ type: 'text', text: '正文' }] }] })
+    expect(await accepted).toBe(true)
+    expect(h.sentText()).toBe('正文')
+  })
+
+  it('still refuses an empty submission', async () => {
+    const h = harness()
+    h.input.setDraft('')
+    expect(await submitAnnotations({ ctx: h.ctx, store: h.store, sessionId: 'child', input: h.input, annotations: [] })).toBe(false)
+    expect(h.submitted).not.toHaveBeenCalled()
+  })
+})
