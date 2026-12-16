@@ -48,6 +48,24 @@ it.each(['text', 'code'])('captures only the official %s content body', kind => 
   expect(captureDocumentSelection('main')).toBeNull()
 })
 
+it('captures the opt-in CodeMirror code preview without its line-number gutter', () => {
+  const p = preview('code', 'src/example.go')
+  p.body.innerHTML = '<div data-code-preview><div data-code-block-banner>Copy</div>'
+    + '<div class="cm-editor"><div class="cm-scroller">'
+    + '<div class="cm-gutters"><div class="cm-lineNumbers"><div class="cm-gutterElement">1</div><div class="cm-gutterElement">2</div></div></div>'
+    + '<div class="cm-content"><div class="cm-line"><span>package</span> main</div><div class="cm-line">func main() {}</div></div>'
+    + '</div></div></div>'
+  const lines = p.body.querySelectorAll('.cm-line')
+  expect(captureDocumentSelection('main')).toBeNull()
+  select(lines[0]!.firstChild!.firstChild!, lines[0]!.lastChild!)
+  expect(captureDocumentSelection('main')?.text).toBe('package main')
+  select(lines[0]!.firstChild!.firstChild!, lines[1]!.firstChild!)
+  const across = captureDocumentSelection('main')?.text
+  expect(across?.replace(/\s/g, '')).toBe('packagemainfuncmain(){}')
+  expect(across).not.toContain('1')
+  expect(p.root.dataset.documentPreview).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code')
+})
+
 it.each(['pdf', 'office'])('keeps the %s source path and page range from selected text layers', kind => {
   const p = preview(kind, kind === 'pdf' ? 'paper.pdf' : 'notes.docx')
   p.body.innerHTML = '<section data-pdf-preview><div data-pdf-page="2"><div data-pdf-text>第2页文本</div></div><div data-pdf-page="3"><div data-pdf-text>第3页文本</div></div></section>'

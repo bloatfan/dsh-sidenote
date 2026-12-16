@@ -3,7 +3,7 @@ import { copyFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { dragText, openSideChat, prepareSeedPage, registerSeedWorkspace, selectModel, sideChatOf, userMessagesOf, sessionEventsOf, USER_BUBBLE } from './journey'
+import { dragText, openGeneralSettings, openSideChat, prepareSeedPage, registerSeedWorkspace, selectModel, sideChatOf, userMessagesOf, sessionEventsOf, USER_BUBBLE } from './journey'
 
 test.beforeAll(async () => {
   const workspace = process.env.DSH_E2E_WORKSPACE!
@@ -416,4 +416,34 @@ test('document excerpts go to an existing side chat with its draft and source in
   await expect.poll(() => userMessagesOf(child).at(-1)).toContain('source="document-notes.md"')
   expect(userMessagesOf(child).at(-1)).toContain('Markdown excerpt marker.')
   expect(userMessagesOf(parent).some(text => text.includes('Review the excerpt'))).toBe(false)
+})
+
+test('document excerpts work in the opt-in CodeMirror source preview', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await prepareSeedPage(page)
+  const id = process.env.DSH_E2E_SEED_SESSION!
+  const dialog = page.getByRole('dialog', { name: /^(Settings|设置)$/ })
+  const toggle = dialog.getByRole('switch', { name: /^(Enable new file preview|启用新版文件预览)$/ })
+  const setNewPreview = async (enabled: boolean) => {
+    await openGeneralSettings(page)
+    await expect(toggle).toBeEnabled()
+    if (await toggle.getAttribute('aria-checked') !== String(enabled)) await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', String(enabled))
+    await expect(toggle).toBeEnabled()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await dialog.getByRole('button', { name: /^(Close(?: settings)?|关闭(?:设置)?)$/i }).click()
+  }
+  await setNewPreview(true)
+  try {
+    const preview = await openFile(page, 'document-code.ts')
+    await expect(preview.locator('.cm-content')).toBeVisible()
+    await expect(preview.locator('[data-code-block-content]')).toHaveCount(0)
+    await drag(page, preview.locator('.cm-content'), 'const documentExcerpt = "code marker"')
+    await addExcerpt(page)
+    await expect(docChip(page.locator('[data-conversation-session]').first())).toHaveText(/×1/)
+    const stored = await page.evaluate(key => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + key) ?? '[]'), id)
+    expect(stored).toMatchObject([{ text: expect.stringContaining('const documentExcerpt = "code marker"'), document: { path: 'document-code.ts' } }])
+  } finally {
+    await setNewPreview(false)
+  }
 })

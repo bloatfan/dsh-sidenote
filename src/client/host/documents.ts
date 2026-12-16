@@ -4,7 +4,10 @@ import type { DocumentSource } from '../annotations/document.ts'
 const BUILTIN = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/'
 const BODIES: Readonly<Record<string, string>> = {
   markdown: '[data-document-markdown]', text: '[data-textpreview-plain]',
-  code: '[data-code-preview] [data-code-block-content]', pdf: '[data-pdf-preview]', office: '[data-pdf-preview]',
+  // The code renderer has two bodies: the default highlighted <pre> and the
+  // opt-in read-only CodeMirror editor (General settings → Enable new file preview).
+  code: '[data-code-preview] [data-code-block-content], [data-code-preview] .cm-content',
+  pdf: '[data-pdf-preview]', office: '[data-pdf-preview]',
 }
 
 /** 0.3 can encode an absolute file path. Keep the source relative to the
