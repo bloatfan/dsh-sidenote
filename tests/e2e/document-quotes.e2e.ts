@@ -396,3 +396,24 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
     }
   })
 }
+
+test('document excerpts go to an existing side chat with its draft and source intact', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await prepareSeedPage(page)
+  const parent = process.env.DSH_E2E_SEED_SESSION!
+  const child = await openSideChat(page)
+  const side = sideChatOf(page)
+  await selectModel(page, side, 'Controlled E2E')
+  const input = side.locator('[data-composer-input]')
+  await input.fill('Review the excerpt')
+  const preview = await openFile(page, 'document-notes.md')
+  await drag(page, preview.locator('[data-document-markdown]'), 'Markdown excerpt marker.')
+  await toolbar(page).getByRole('button', { name: /Add to Side|添加到「侧边/i }).click()
+  await expect(side).toHaveAttribute('data-sidenote-chat-session', child)
+  await expect(input).toHaveText('Review the excerpt')
+  await expect(docChip(side)).toHaveText(/×1/)
+  await input.press('Enter')
+  await expect.poll(() => userMessagesOf(child).at(-1)).toContain('source="document-notes.md"')
+  expect(userMessagesOf(child).at(-1)).toContain('Markdown excerpt marker.')
+  expect(userMessagesOf(parent).some(text => text.includes('Review the excerpt'))).toBe(false)
+})

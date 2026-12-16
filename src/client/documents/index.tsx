@@ -1,6 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Context } from '../host/contracts.ts'
+import { excerptSource } from '../host/documents.ts'
 import { currentSessionIdOf } from '../host/currentSession.ts'
 import { focusSideComposer, quoteClipOf } from '../host/dom.ts'
 import { probeInput } from '../host/input.ts'
@@ -44,6 +45,10 @@ export function DocumentSelectionToolbar({ ctx, store, preferences }: { ctx: Con
     bounds: { left: number; top: number; right: number; bottom: number }
   } | null>(null)
   const [sideDraft, setSideDraft] = useState<DocumentSideDraft | null>(null)
+  // Pin the existing destination to this selection, including while switching tabs.
+  const target = useMemo(() => selection && sideChatBridge.current?.captureTarget(selection.sessionId), [selection])
+  const transfer = useRef<AbortController>()
+  useEffect(() => () => transfer.current?.abort(), [])
   const [notice, setNotice] = useState('')
   const diagnostics = hostDiagnostics(ctx)
   const capabilities = useSyncExternalStore(diagnostics.subscribe, diagnostics.getSnapshot)
@@ -89,11 +94,13 @@ export function DocumentSelectionToolbar({ ctx, store, preferences }: { ctx: Con
   const sameSelection = (current: DocumentSelection | null): current is DocumentSelection => selection !== null && current !== null
     && current.sessionId === selection.sessionId && current.body === selection.body
     && current.address === selection.address && current.text === selection.text
+  const excerptDocument = (current: DocumentSelection) => excerptSource(current.source,
+    ctx.sessions.list.getSnapshot().byId?.[current.source.sessionId]?.cwd)
   const addToMain = () => {
     // Re-read after the click: navigation, session changes and PDF rerenders end an old selection.
     const current = captureDocumentSelection(currentSessionIdOf(ctx))
     if (!sameSelection(current) || !addMainAvailable) { setSelection(null); return }
-    store.add({ sessionId: current.sessionId, text: current.text, document: current.source, note: '' })
+    store.add({ sessionId: current.sessionId, text: current.text, document: excerptDocument(current), note: '' })
     window.getSelection()?.removeAllRanges()
     setSelection(null); setNotice(t('documentAdded'))
   }
@@ -105,13 +112,36 @@ export function DocumentSelectionToolbar({ ctx, store, preferences }: { ctx: Con
     if (!sameSelection(current) || !addConversationAvailable) { setSelection(null); return }
     const target = current.source.sessionId !== '' ? current.source.sessionId : current.sessionId
     const rect = current.range.getBoundingClientRect()
-    const annotation = store.add({ sessionId: target, text: current.text, document: current.source, note: '' })
+    const annotation = store.add({ sessionId: target, text: current.text, document: excerptDocument(current), note: '' })
     // 编辑器落在选区下方、与选区左缘对齐：文件正文多从顶部开始，沿用聊天
     // 角标的上方落点会盖住刚选中的文字。
     setEditor({ annotationId: annotation.id, x: rect.left, y: rect.bottom + 28,
       bounds: quoteClipOf(current.body, current.view) })
     window.getSelection()?.removeAllRanges()
     setSelection(null)
+  }
+  // 「Add to {title}」：把摘录发往已选中的侧边聊天 Tab，保留它的草稿与来源；
+  // 目标在划选时固定，等待期间会话切换或目标变化时放弃并提示重新选择。
+  const addToSide = async () => {
+    if (transfer.current || !target?.childId) return
+    const sourceTarget = target
+    const pinnedId = sourceTarget.childId
+    const current = captureDocumentSelection(currentSessionIdOf(ctx))
+    if (!sameSelection(current) || !addMainAvailable) { setSelection(null); return }
+    const controller = new AbortController()
+    transfer.current = controller
+    try {
+      const destination = await sourceTarget.resolve(controller.signal)
+      if (controller.signal.aborted) return
+      if (currentSessionIdOf(ctx) !== current.sessionId || !destination.isOpen() || destination.childId !== pinnedId) {
+        setNotice(t('documentTargetLost')); return
+      }
+      store.add({ sessionId: destination.childId, text: current.text, document: excerptDocument(current), note: '' })
+      setSelection(null)
+      setNotice(t('documentSideAdded', { title: destination.title }))
+    } catch {
+      if (!controller.signal.aborted) setNotice(t('documentTargetLost'))
+    } finally { transfer.current = undefined }
   }
   // 「Ask in side chat」每次新建一条侧聊，不复用当前选中的标签。
   const ask = () => {
@@ -131,7 +161,7 @@ export function DocumentSelectionToolbar({ ctx, store, preferences }: { ctx: Con
     try {
       const target = await sideDraft.target.resolve(sideDraft.abort.signal)
       if (sideDraft.abort.signal.aborted || currentSessionIdOf(ctx) !== sideDraft.selection.sessionId || !target.isOpen()) return false
-      store.add({ sessionId: target.childId, text: sideDraft.selection.text, document: sideDraft.selection.source, note })
+      store.add({ sessionId: target.childId, text: sideDraft.selection.text, document: excerptDocument(sideDraft.selection), note })
       setSideDraft(current => current === sideDraft ? null : current)
       if (sideDraft.skipNote) {
         const view = [...document.querySelectorAll<HTMLElement>('[data-sidenote-chat-session]')]
@@ -147,6 +177,8 @@ export function DocumentSelectionToolbar({ ctx, store, preferences }: { ctx: Con
       onMouseDown={event => event.preventDefault()} onClick={addToMain}>{t('documentAdd')}</button>}
     <button type="button" className={css.toolbarButton} disabled={!addConversationAvailable} title={!addConversationAvailable ? t('documentWaiting') : t('documentAnnotateHint')}
       onMouseDown={event => event.preventDefault()} onClick={annotate}>{t('addToConversation')}</button>
+    {target?.childId && target.title && <button type="button" className={css.toolbarButton} disabled={!addMainAvailable}
+      onMouseDown={event => event.preventDefault()} onClick={() => { void addToSide() }}>{t('documentSideAdd', { title: target.title })}</button>}
     {sideChatBridge.current !== null && <button type="button" className={css.toolbarButton}
       onMouseDown={event => event.preventDefault()} onClick={ask}>{t('askInSideChat')}</button>}
     {!addMainAvailable && !addConversationAvailable && <span className={css.toolbarStatus} role="status">{t('documentWaiting')}</span>}

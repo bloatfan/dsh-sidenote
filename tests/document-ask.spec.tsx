@@ -56,10 +56,12 @@ function preview(urlSession: string): HTMLElement {
   return view.querySelector<HTMLElement>('[data-document-markdown] p')!
 }
 
-/** Production always has the side-chat bridge; tests that do not ask keep a stub. */
-const noAsk: SideChatBridge = { captureTarget: () => { throw new Error('unexpected ask') } }
+/** Production always has the side-chat bridge; tests that have no existing side chat keep a stub. */
+const noExisting: SideChatBridge = {
+  captureTarget: () => ({ resolve: async () => { throw new Error('unexpected resolve') } }),
+}
 
-async function mount(urlSession: string, handler: SideChatBridge = noAsk) {
+async function mount(urlSession: string, handler: SideChatBridge = noExisting) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   // The add actions require the composer dock; jsdom has no host page.
   const seat = document.createElement('div')
@@ -108,7 +110,9 @@ it('offers Add to conversation and Ask in side chat for a main-file, then opens 
     expect(view.button('Ask in side chat')?.disabled).toBe(false)
     await act(async () => { view.button('Ask in side chat')!.click() })
     await view.type('DOC-ASK')
-    expect(calls).toEqual([['main', { fresh: true }]])
+    // The first call pins an existing destination for the optional Add-to button;
+    // Ask itself must still request a freshly minted side chat.
+    expect(calls).toEqual([['main'], ['main', { fresh: true }]])
     expect(view.store.listActive('child')).toMatchObject([
       { text: 'First excerpt marker.', note: 'DOC-ASK', document: { sessionId: 'main', path: 'notes.md' }, state: 'active' },
     ])
@@ -127,6 +131,26 @@ it('routes Add to conversation to the side chat that opened the file', async () 
     expect(view.store.listActive('owner')).toMatchObject([
       { text: 'First excerpt marker.', note: 'SIDE-NOTE', document: { sessionId: 'owner', path: 'notes.md' } },
     ])
+    expect(view.store.listActive('main')).toEqual([])
+  } finally { view.unmount() }
+})
+
+it('adds an excerpt to the captured existing side chat target', async () => {
+  const side: SideChatBridge = {
+    captureTarget: () => ({
+      childId: 'child',
+      title: 'Side 1',
+      resolve: async () => ({ childId: 'child', title: 'Side 1', isOpen: () => true }),
+    }),
+  }
+  const view = await mount('main', side)
+  try {
+    const button = view.button('Add to Side 1')
+    expect(button).toBeDefined()
+    await act(async () => { button!.click() })
+    await vi.waitFor(() => expect(view.store.listActive('child')).toMatchObject([
+      { text: 'First excerpt marker.', note: '', document: { sessionId: 'main', path: 'notes.md' } },
+    ]))
     expect(view.store.listActive('main')).toEqual([])
   } finally { view.unmount() }
 })
